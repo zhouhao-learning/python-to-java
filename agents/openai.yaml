@@ -1,0 +1,6 @@
+interface:
+  display_name: "Python → Java 忠实迁移"
+  short_description: "把 Python 项目逐句转换成 Java，三层裁判对账到 0 不一致"
+  default_prompt: "用 python-to-java 把这个 Python 项目迁移到 Java，先问我必要的问题"
+policy:
+  allow_implicit_invocation: true
