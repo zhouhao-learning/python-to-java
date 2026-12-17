@@ -1,55 +1,67 @@
 # python-to-java
 
-> **把现有的 Python 项目迁移成 Java 项目：功能、接口、输入输出保持不变。**
-> 它做的是"翻译"——Python 出什么结果，Java 就出什么结果；**不是**用 Java 把功能重新写一遍。
+**English** | [简体中文](README.zh-CN.md)
 
-一个 Claude Code / Codex 通用的 Agent Skill。安装后，你只需回答一轮必要的问题（目标与范围、验收标准、提交策略），
-skill 自己完成：调研环境依赖、建裁判、按依赖图分批逐句翻译、对抗评审、全量回归、跨平台对账、真实模型端到端验收、收口交接。
-每个阶段末尾有一道"门"需要你拍板，其余时间它在自己跑。
+> **Migrate an existing Python project to Java — with its functionality, interfaces, inputs and outputs unchanged.**
+> It is a translation: whatever Python produces, Java produces. It is **not** a rewrite of the features in Java.
 
-[English](#english)
+`python-to-java` is an Agent Skill for Claude Code and Codex. After a one-round intake (goals and scope, acceptance
+criteria, commit policy), the skill does the work itself: it researches the environment and dependencies, builds the
+parity judges, translates batch by batch along the dependency graph, runs adversarial reviews and full regressions,
+reconciles across platforms, validates end to end against a real model, and hands over. Each phase ends at a gate that
+needs your sign-off; in between, it runs on its own.
 
-## 迁移，不是重写
+## Migration, not rewrite
 
-这是本 skill 存在的理由，也是它和其他"Python 转 Java"工具的根本区别：
+This is why the skill exists, and what sets it apart from other "Python to Java" tools:
 
-| | 迁移（本 skill） | 重写（常见做法） |
+| | Migration (this skill) | Rewrite (the common approach) |
 | --- | --- | --- |
-| 规格 | Python 基线是唯一规格 | 按新设计实现 |
-| 行为 | Python 出什么结果，Java 出什么结果，连日志文案、提示词、错误信息、浮点写法、JSON 键序都逐字节一致 | 行为"大体一致"，顺手改进 |
-| 旧 bug | 照搬，登记，不在迁移期间修 | 顺手修掉 |
-| 代码结构 | 模块路径一一对应，不重构、不改名 | 按目标语言的习惯重新组织 |
-| 依赖 | skill 自己盘点 Python 依赖、调研 Java 等价库并验证，**经你确认后才开工，确认后不换** | 边写边选 |
-| "做完了"的定义 | 裁判报出 0 不一致 | 能跑、测试通过 |
-| 代码生成器 | 不是。每一条翻译规则都要经差分探针和逐条对账 | 一次性生成 |
+| Specification | The Python baseline is the only specification | A new design |
+| Behavior | Whatever Python outputs, Java outputs — byte for byte, down to log text, prompts, error messages, float formatting and JSON key order | "Mostly the same", improved along the way |
+| Old bugs | Reproduced and registered; not fixed during the migration | Quietly fixed |
+| Code structure | Module paths map one to one; no refactoring, no renaming | Reorganized to target-language idioms |
+| Dependencies | The skill inventories Python dependencies, researches and verifies Java equivalents, and **starts only after you confirm; the list is frozen afterwards** | Chosen while writing |
+| Definition of done | The judges report 0 mismatches | It runs, tests pass |
+| Code generator | No. Every translation rule is backed by differential probes and per-case reconciliation | One-shot generation |
 
-为什么做不到"重写"还保证不变？因为行为藏在细节里：`round(2.5)` 在 Python 里是 2，`"😀"` 的长度是 1，
-`format(2.675, ".2f")` 是 2.67，`json.dumps` 的浮点写法和 Java 完全不同，Windows 上 `datetime.fromtimestamp`
-能接受的年份范围和 Linux 不一样。重写会把这一切悄悄改掉，而且没人发现。本 skill 用裁判把这些全部抓出来。
+Why can't a rewrite keep behavior unchanged? Because behavior hides in details: `round(2.5)` is `2` in Python, `len("😀")`
+is `1`, `format(2.675, ".2f")` is `2.67`, `json.dumps` formats floats unlike anything in Java, and the range of years
+`datetime.fromtimestamp` accepts on Windows differs from Linux. A rewrite changes all of this silently, and nobody
+notices. This skill catches each one with judges.
 
-## 它怎么保证"不变"：三层裁判 + 八道门
+## How it enforces "unchanged": three judge layers + eight gates
 
-- **模块层**：为每个模块生成大样本语料，在 Python 版上录基线，Java 版跑同一份，逐条比对。
-- **接口层**：对真实 HTTP 服务按用例录制回放，屏蔽每次必然不同的字段（时间、耗时、会话号）后逐字节比对。
-- **回环服务**：用本机假服务顶替外部依赖（模型网关、向量库），让两版被同一组固定响应驱动。
-- **跨平台检查包**：打成自包含 zip，拿到另一台机器（例如 Windows 开发机）解压即跑，对照 Python 版在那个系统上的行为。
-- **真实模型端到端**：录制代理把 Python 那遍的模型响应录下来，Java 回放同一份响应比对——回放全部命中是决定性证据。
+- **Module layer**: generate large seeded corpora per module, record the baseline on the Python version, run the same
+  corpus on Java, compare case by case.
+- **Interface layer**: record and replay HTTP calls against the real service; compare byte for byte after masking only the
+  fields that necessarily differ (timestamps, durations, session ids).
+- **Loopback services**: local stand-ins for external dependencies (model gateways, vector stores) drive both versions
+  with the same fixed responses.
+- **Cross-platform check package**: a self-contained zip that runs on another machine (e.g. a Windows dev box) and
+  compares against the Python behaviour *on that system*.
+- **Real-model end to end**: a recording proxy captures the model responses Python received; Java replays the same
+  responses. A full replay hit is the decisive evidence.
 
-八道门：章程确认 → 可行性与**环境依赖清单确认** → 裁判可信（原版全过 + 故意弄坏能抓到）→ 规则书审阅 →
-每批验收后提交 → 跨平台全绿 → 端到端一致 → 收口交付。任何一道门不过，不进下一阶段。
+Eight gates: charter → feasibility **and environment/dependency sign-off** → judge validation (original passes clean,
+deliberately broken code is caught) → rulebook review → per-batch commit after acceptance → cross-platform green →
+end-to-end parity → handover. Nothing proceeds past a gate without it.
 
-## 使用者要做什么
+## What you do
 
-1. 回答一轮问题（两到三轮，每轮不超过四个，都带推荐默认值）。
-2. 确认 skill 调研出来的环境与依赖清单（JDK、框架、每个库的版本）；你有公司规定或想换某个库，改了就用你的版本。
-3. 在八道门上拍板；每个批次验收后说"提交"。
+1. Answer one round of questions (two to three rounds, at most four questions each, all with recommended defaults).
+2. Confirm the environment and dependency list the skill researched (JDK, framework, every library version). If your
+   company mandates versions, or you want a different library, your choice wins and is recorded.
+3. Sign off at the eight gates; say "commit" after accepting each batch.
 
-其余的——盘点依赖、调研等价库、写裁判、翻译、评审、回归、打检查包、写报告——由 skill 完成。
+Everything else — dependency inventory, equivalent-library research, judges, translation, reviews, regressions, check
+packages, reports — is done by the skill.
 
-## 安装
+## Install
 
-要求：Python 3.10+（skill 自带的三个脚本只用标准库）；目标 JDK 与 Maven 能在本机安装并能连镜像；
-被迁移的 Python 项目能在本机跑起来（录基线要用）。
+Requirements: Python 3.10+ (the three bundled scripts use only the standard library); a target JDK and Maven that can be
+installed locally with access to a Maven mirror; the Python project under migration must run locally (needed to record
+baselines).
 
 **Claude Code**
 
@@ -63,83 +75,62 @@ git clone https://github.com/zhouhao-learning/python-to-java ~/.claude/skills/py
 git clone https://github.com/zhouhao-learning/python-to-java ~/.agents/skills/python-to-java
 ```
 
-也可以 clone 到任意位置再软链接；两边共用同一份 `SKILL.md`。
+You can also clone anywhere and symlink; both tools read the same `SKILL.md`.
 
-## 开始
+## Start
 
-在 Python 项目的根目录打开 Claude Code 或 Codex，说一句：
+Open Claude Code or Codex in the root of the Python project and say:
 
 ```text
-用 python-to-java 把这个项目迁移到 Java
+Use python-to-java to migrate this project to Java.
 ```
 
-skill 会先读代码、问你必要的问题，然后按上面的流程走。中途换一天再来，它按 `migration/` 目录下已有的产物从断点接着做。
+The skill reads the code first, asks the necessary questions, then follows the process above. Come back days later and
+it resumes from whatever already exists under `migration/`.
 
-## 自带脚本
+## Bundled scripts
 
-| 脚本 | 作用 |
+| Script | Purpose |
 | --- | --- |
-| `scripts/depmap.py` | 从入口沿 import 画出模块依赖图，分层、找环、区分可达与不可达，给出分批顺序 |
-| `scripts/pyimports.py` | 盘点可达代码用到的每个 Python 第三方库与标准库模块（调用点、文件数、锁定版本） |
-| `scripts/javacheck.py` | 读 jar 里的 class 版本号，判断一个 Java 库能不能在选定的 JDK 上跑 |
+| `scripts/depmap.py` | Walks imports from the entry point to draw the module dependency graph: layers, cycles, reachable vs unreachable, batch order |
+| `scripts/pyimports.py` | Inventories every third-party and standard-library module the reachable code uses (call sites, file counts, pinned versions) |
+| `scripts/javacheck.py` | Reads class-file versions inside a jar to tell whether a Java library can run on the chosen JDK |
 
-## 产物
+## Artifacts
 
-全部放在源仓库的 `migration/` 下：章程、可行性报告、依赖盘点与映射表、模块依赖图、规则书、登记簿（旧 bug / 待答复 / 待办 / 已知差异）、
-裁判脚本与语料、探针、检查包。Python 基线代码在整个过程中一行不改；Java 工程按章程指定的位置新建。
+Everything lives under `migration/` in the source repository: charter, feasibility report, dependency inventory and
+mapping table, module dependency graph, rulebook, ledger (old bugs / open questions / TODOs / known differences), judge
+scripts and corpora, probes, check packages. The Python baseline is never modified; the Java project is created where the
+charter says.
 
-## 请先读：边界与诚实的说明
+## Read this first: honest limits
 
-- **只在一个项目上完整验证过**：一个约 4 万行、一百多个文件的 FastAPI 服务（pydantic、httpx、pdfplumber、python-docx、tenacity 等），
-  30 组 17 万余条对账 0 不一致、Windows 真机七轮全绿、真实模型回放全部命中。流程是通用的，但其他类型的项目
-  （Django/Flask、重 NumPy/Pandas 的数据科学、Celery、gRPC、桌面程序）没有跑过。
-- **不是零交互**：一轮问题加八道门。这是设计选择——环境依赖、规则书、每批提交都要人签字，因为中途换依赖可能让已迁移的代码重写。
-- **不是所有库都有 Java 等价物**：封装了 C/Rust 的库、算法就是行为本身的库（PDF 表格识别、分词器）只能逐句移植，代价可能很大。
-  可行性阶段给出"暂不迁移"也是合法结论。
-- **成本**：案例迁移是多个会话的工作量，小项目会少很多，但不是几分钟的事。
-- **执行的是模型**：弱一些的模型未必严格照流程走。
-- **Codex 未实测**：格式按官方规范对齐，但没在 Codex 里实际跑完全程。
+- **Validated end to end on one project**: a FastAPI service of roughly 40k lines and 100+ files (pydantic, httpx,
+  pdfplumber, python-docx, tenacity, …) — 30 corpus groups, 170k+ cases, 0 mismatches; seven rounds on a real Windows
+  machine, all green; real-model replay fully hit. The process is general, but other kinds of projects (Django/Flask,
+  NumPy/Pandas-heavy data science, Celery, gRPC, desktop apps) have not been run.
+- **Not zero-interaction**: one round of questions plus eight gates. By design — dependencies, the rulebook and every
+  batch commit need a human signature, because changing dependencies midway can force migrated code to be redone.
+- **Not every library has a Java equivalent**: libraries wrapping C/Rust code, or whose algorithm *is* the behavior
+  (PDF table detection, tokenizers), must be ported line by line, which can be expensive. "Don't migrate" is a valid
+  feasibility outcome.
+- **Cost**: the reference migration took many sessions. Small projects take far less, but this is not a minutes-long job.
+- **A model does the work**: weaker models may not follow the process faithfully.
+- **Codex untested**: the format follows the official spec, but it has not been run end to end in Codex.
 
-## 引用与二次开发（必读）
+## Attribution and derivative works (required)
 
-本仓库以 [MIT 许可证](LICENSE) 开源。**任何在本 skill 上的二次开发——修改、再分发、集成进其他 skill 或产品、
-基于它做衍生作品——都必须附带引用说明**，这是 MIT 许可证"保留版权与许可声明"条款的具体要求：
+This repository is open source under the [MIT License](LICENSE). **Any derivative work — modified copies,
+redistributions, integration into other skills or products — must carry an attribution notice.** This is what the MIT
+clause "include the copyright and permission notice" means in practice:
 
-1. 保留本仓库的 `LICENSE` 文件（版权与许可声明）。
-2. 在你的 README、文档或产品说明中注明来源，例如：
+1. Keep this repository's `LICENSE` file (the copyright and license notice).
+2. Credit the source in your README, documentation or product description, for example:
 
-   > 基于 [python-to-java](https://github.com/zhouhao-learning/python-to-java)（作者 zhouhao-learning，MIT 许可）二次开发。
+   > Based on [python-to-java](https://github.com/zhouhao-learning/python-to-java) by zhouhao-learning (MIT License).
 
-3. 修改过的版本请说明改了什么，不要让读者误以为是原版。
+3. State what you changed, so readers do not mistake a modified version for the original.
 
----
+## License
 
-## English
-
-**python-to-java** is an Agent Skill for Claude Code and Codex that **migrates** an existing Python project to Java
-while keeping its functionality, interfaces, inputs and outputs unchanged. It is a translation, not a rewrite:
-the Python baseline is the only specification, and the Java version must produce the same bytes — down to log
-messages, prompts, error text, float formatting and JSON key order.
-
-How it enforces that: a three-layer judge (per-module corpus replay, byte-level HTTP record/replay, local loopback
-services for external dependencies), a cross-platform check package (run the same corpus on Windows or Linux
-against the Python behaviour *on that system*), and a real-model end-to-end replay. Eight gates require human
-sign-off: charter → feasibility **and environment/dependency sign-off** → judge validation → rulebook → per-batch
-commits → cross-platform green → end-to-end → handover. Nothing proceeds past a gate without it.
-
-The skill inventories Python dependencies from the code, researches Java equivalents, verifies them, and asks you
-to confirm or change the list before any Java is written; after confirmation the dependency list is frozen
-(changing it later can force rework). Old bugs are reproduced, not fixed. "Refactoring along the way" is forbidden.
-
-Install (Claude Code): `git clone https://github.com/zhouhao-learning/python-to-java ~/.claude/skills/python-to-java`
-Install (Codex): `git clone https://github.com/zhouhao-learning/python-to-java ~/.agents/skills/python-to-java`
-Then, in your Python project: "Use python-to-java to migrate this project to Java."
-
-Honest limits: validated end-to-end on one project (a ~40k-line FastAPI service); not zero-interaction;
-libraries without Java equivalents must be ported line by line and "don't migrate" is a valid feasibility result;
-Codex is format-compliant but untested.
-
-**License and attribution:** MIT. Any derivative work (modified copies, redistributions, integrations into other
-skills or products) **must** keep the copyright and license notice and credit this repository, e.g.
-"Based on [python-to-java](https://github.com/zhouhao-learning/python-to-java) by zhouhao-learning (MIT)".
-State what you changed.
+[MIT](LICENSE) © 2026 zhouhao-learning
